@@ -69,7 +69,14 @@ func filterString(in string) string {
 		psn        int
 	)
 	for k, r := range rs {
-		// fmt.Println(string(r), " ", r)
+		if flag == '\'' && prev == '\\' {
+			if r == '\'' {
+				// Single quotes need no escape in the generated double-quoted string.
+				rs[k-1] = 1
+			}
+			prev = 0
+			continue
+		}
 		switch r {
 		case '"':
 			if flag == '\'' && prev != '\\' {
