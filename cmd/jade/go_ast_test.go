@@ -142,3 +142,20 @@ func TestGoASToptimize(t *testing.T) {
 	examination(astTest, ".go", wdir+"/testdata/v2/inheritance/", t)
 	examination(astTest, ".go", wdir+"/testdata/imp/", t)
 }
+
+func TestNestedMixinBlocks(t *testing.T) {
+	src := []byte(`mixin parent
+  block
+
++parent
+  +parent
+    .content
+`)
+	got, err := astTest("nested.jade", src, "nested")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Count(got, []byte("var block []byte")) != 2 {
+		t.Errorf("expected a block declaration for each nested mixin:\n%s", got)
+	}
+}

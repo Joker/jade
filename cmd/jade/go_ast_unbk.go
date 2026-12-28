@@ -2,63 +2,52 @@ package main
 
 import (
 	"go/ast"
+	"go/token"
 )
 
 func (a *goAST) checkUnresolvedBlock() {
-	var dsSl = []*ast.DeclStmt{}
-	var ds *ast.DeclStmt
+	// Nested mixins shadow the outer block. Match each use to the
+	// declaration resolved by the parser.
+	used := make(map[*ast.Object]bool)
+	ast.Inspect(a.node, func(n ast.Node) bool {
+		if call, ok := n.(*ast.CallExpr); ok && len(call.Args) == 1 {
+			if id, ok := call.Args[0].(*ast.Ident); ok && id.Name == "block" {
+				used[id.Obj] = true
+			}
+		}
+		return true
+	})
 
 	ast.Inspect(a.node, func(n ast.Node) bool {
-		if n != nil {
-			switch xds := n.(type) {
-			case *ast.DeclStmt:
-				if gd, ok := xds.Decl.(*ast.GenDecl); ok {
-					ast.Inspect(gd, func(n ast.Node) bool {
-						if n != nil {
-							switch x := n.(type) {
-							case *ast.Ident:
-								if x.Name == "block" {
-									dsSl = append(dsSl, xds)
-									ds = xds
-								}
-								// case *ast.CallExpr:
-								// 	return false
-							}
-						}
-						return true
-					})
-				}
-			case *ast.CallExpr:
-				if len(xds.Args) == 1 {
-					if i, ok := xds.Args[0].(*ast.Ident); ok {
-						if i.Name == "block" {
-							if len(dsSl) > 0 && dsSl[len(dsSl)-1] == ds {
-								dsSl = dsSl[:len(dsSl)-1]
-							}
-						}
-					}
-				}
-			}
+		body, ok := n.(*ast.BlockStmt)
+		if !ok {
+			return true
 		}
+		stmts := body.List[:0]
+		for _, stmt := range body.List {
+			if id := blockVariable(stmt); id != nil && id.Obj != nil && !used[id.Obj] {
+				continue
+			}
+			stmts = append(stmts, stmt)
+		}
+		body.List = stmts
 		return true
 	})
-	ast.Inspect(a.node, func(n ast.Node) bool {
-		if n != nil {
-			switch x := n.(type) {
-			// case *ast.CallExpr:
-			// 	return false
-			case *ast.BlockStmt:
-				for i, v := range x.List {
-					if ds, ok := v.(*ast.DeclStmt); ok {
-						for _, v := range dsSl {
-							if ds == v {
-								x.List = append(x.List[:i], x.List[i+1:]...)
-							}
-						}
-					}
-				}
-			}
-		}
-		return true
-	})
+}
+
+// blockVariable recognizes the uninitialized variable emitted for a mixin.
+func blockVariable(stmt ast.Stmt) *ast.Ident {
+	decl, ok := stmt.(*ast.DeclStmt)
+	if !ok {
+		return nil
+	}
+	gen, ok := decl.Decl.(*ast.GenDecl)
+	if !ok || gen.Tok != token.VAR || len(gen.Specs) != 1 {
+		return nil
+	}
+	spec, ok := gen.Specs[0].(*ast.ValueSpec)
+	if !ok || len(spec.Names) != 1 || spec.Names[0].Name != "block" || len(spec.Values) != 0 {
+		return nil
+	}
+	return spec.Names[0]
 }
